@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Ball Collision Box</title>
+  <style>
+    body { display:flex; flex-direction:column; align-items:center; font-family:system-ui,Segoe UI,Roboto,Arial; margin:20px }
+    #box { border:2px solid #333; display:block; background:#fafafa }
+    .controls { margin:10px 0 }
+    button { margin-right:8px }
+  </style>
+</head>
+<body>
+  <h3>Ball Collision Box — click canvas to create a ball</h3>
+  <div class="controls">
+    <button id="addRandom">Add Random Ball</button>
+    <button id="add10">Add 10 Balls</button>
+    <button id="clear">Clear</button>
+  </div>
+  <canvas id="box" width="900" height="600"></canvas>
+
+  <script>
+  const canvas = document.getElementById('box');
+  const ctx = canvas.getContext('2d');
+  const balls = [];
+
+  function rand(min, max){ return Math.random()*(max-min)+min }
+
+  class Ball {
+    constructor(x,y,r,vx,vy,color){
+      this.x = x; this.y = y; this.r = r; this.vx = vx; this.vy = vy;
+      this.color = color || `hsl(${Math.floor(Math.random()*360)},70%,50%)`;
+      this.mass = Math.PI * r * r; // mass proportional to area
+    }
+    draw(ctx){
+      ctx.beginPath(); ctx.fillStyle = this.color; ctx.arc(this.x,this.y,this.r,0,Math.PI*2); ctx.fill();
+    }
+  }
+
+  function addBallAt(x,y){
+    const r = Math.round(rand(10,26));
+    // ensure no overlap on spawn — try a few times
+    let tries = 0; const maxTries = 100;
+    let bx = x, by = y;
+    while(tries++ < maxTries){
+      let ok = true;
+      for(const b of balls){ if(distance(bx,by,b.x,b.y) < b.r + r + 1){ ok = false; break } }
+      if(ok) break;
+      // jitter position
+      bx = rand(r, canvas.width-r); by = rand(r, canvas.height-r);
+    }
+    const speed = rand(60, 260); // px/sec
+    const angle = rand(0, Math.PI*2);
+    const vx = Math.cos(angle) * speed;
+    const vy = Math.sin(angle) * speed;
+    balls.push(new Ball(bx,by,r,vx,vy));
+  }
+
+  function distance(x1,y1,x2,y2){ const dx=x2-x1, dy=y2-y1; return Math.hypot(dx,dy) }
+
+  function resolveCollision(a,b){
+    const dx = b.x - a.x; const dy = b.y - a.y;
+    const dist = Math.hypot(dx,dy) || 0.0001;
+    // normal vector
+    const nx = dx / dist, ny = dy / dist;
+
+    // overlap — push them apart proportionally to mass
+    const overlap = a.r + b.r - dist;
+    if(overlap > 0){
+      const totalMass = a.mass + b.mass;
+      const pushA = overlap * (b.mass/totalMass);
+      const pushB = overlap * (a.mass/totalMass);
+      a.x -= nx * pushA; a.y -= ny * pushA;
+      b.x += nx * pushB; b.y += ny * pushB;
+    }
+
+    // relative velocity
+    const rvx = a.vx - b.vx; const rvy = a.vy - b.vy;
+    const velAlongNormal = rvx * nx + rvy * ny;
+    if(velAlongNormal > 0) return; // moving apart
+
+    // impulse scalar for elastic collision
+    const e = 1; // coefficient of restitution (1 = elastic)
+    const j = -(1 + e) * velAlongNormal / (1/a.mass + 1/b.mass);
+
+    const impulseX = j * nx; const impulseY = j * ny;
+    a.vx += impulseX / a.mass; a.vy += impulseY / a.mass;
+    b.vx -= impulseX / b.mass; b.vy -= impulseY / b.mass;
+  }
+
+  function step(dt){
+    // dt in seconds
+    // move
+    for(const b of balls){ b.x += b.vx * dt; b.y += b.vy * dt; }
+
+    // wall collisions
+    for(const b of balls){
+      if(b.x - b.r < 0){ b.x = b.r; b.vx = -b.vx }
+      if(b.x + b.r > canvas.width){ b.x = canvas.width - b.r; b.vx = -b.vx }
+      if(b.y - b.r < 0){ b.y = b.r; b.vy = -b.vy }
+      if(b.y + b.r > canvas.height){ b.y = canvas.height - b.r; b.vy = -b.vy }
+    }
+
+    // ball collisions
+    for(let i=0;i<balls.length;i++){
+      for(let j=i+1;j<balls.length;j++){
+        const A = balls[i], B = balls[j];
+        const dist = distance(A.x,A.y,B.x,B.y);
+        if(dist < A.r + B.r){ resolveCollision(A,B); }
+      }
+    }
+  }
+
+  let last = performance.now();
+  function loop(now){
+    const dt = Math.min(0.03, (now - last)/1000); last = now;
+    step(dt);
+    // draw
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    for(const b of balls) b.draw(ctx);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // input
+  canvas.addEventListener('click', e => {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left; const y = e.clientY - rect.top;
+    addBallAt(x,y);
+  });
+
+  document.getElementById('addRandom').addEventListener('click', ()=>{
+    addBallAt(rand(20, canvas.width-20), rand(20, canvas.height-20));
+  });
+  document.getElementById('add10').addEventListener('click', ()=>{
+    for(let i=0;i<10;i++) addBallAt(rand(20, canvas.width-20), rand(20, canvas.height-20));
+  });
+  document.getElementById('clear').addEventListener('click', ()=>{ balls.length = 0 });
+
+  // add a few to start
+  for(let i=0;i<6;i++) addBallAt(rand(40, canvas.width-40), rand(40, canvas.height-40));
+  </script>
+</body>
+</html>
